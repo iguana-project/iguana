@@ -22,6 +22,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 """
 import re
+import posixpath
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
@@ -65,6 +66,19 @@ class ShowProtectedFilesView(LoginRequiredMixin, View):
     but only from within Django. Therefore it passes some permission checks first.
     """
     def get(self, request, content_disposition_type="inline", *args, **kwargs):
+        # Only avatar images may be delivered through this shared media route.
+        # Every other file below MEDIA_ROOT (issue attachments, uploaded git SSH
+        # keys, ...) belongs to a specific project or user and must be served only
+        # through its dedicated, permission-checked view. Without this restriction
+        # any authenticated user could download arbitrary media files by guessing
+        # their path, e.g. other projects attachments or private SSH keys.
+        media_url = getattr(settings, "MEDIA_URL", "/media/")
+        rel_path = request.path
+        if rel_path.startswith(media_url):
+            rel_path = rel_path[len(media_url):]
+        rel_path = posixpath.normpath("/" + rel_path).lstrip("/")
+        if rel_path != "avatars" and not rel_path.startswith("avatars/"):
+            raise Http404
         if USE_X_ACCEL_REDIRECT:
             response = HttpResponse('')
             if X_ACCEL_REDIRECT_PREFIX is not None:
